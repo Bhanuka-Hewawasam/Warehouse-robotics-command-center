@@ -83,7 +83,44 @@ PATCH /api/robots/1/clear-order
 DELETE /api/robots/1
 ```
 
-## What's next (Phase 1 continued)
+## Phase 2: Robot Simulation Engine
 
-`order-service` — same layered structure (Entity/Repository/Service/Controller),
-its own MySQL database (`order_db`, port 3308), registers with Eureka the same way.
+When the service starts, Spring runs the simulation every two seconds. Each tick:
+
+1. Finds robots with status `MOVING`.
+2. Moves each one grid step in the positive X direction (`xPos + 1`); `yPos` stays unchanged.
+3. Decreases its battery by one percentage point, without going below zero.
+4. Changes its status to `CHARGING` if the new battery level is below 15%.
+5. Saves the changes to the robot-service MySQL database and logs the movement.
+
+To try it, create a robot with a battery level above 15, then change its status to
+`MOVING`. For example, from PowerShell:
+
+```powershell
+curl.exe -X POST http://localhost:8081/api/robots `
+  -H "Content-Type: application/json" `
+  -d '{"name":"Robot-Sim-01","xPos":0,"yPos":0,"batteryLevel":30}'
+```
+
+Copy the `id` from the response and set the robot to `MOVING`:
+
+```powershell
+curl.exe -X PATCH "http://localhost:8081/api/robots/1/status?status=MOVING"
+```
+
+Replace `1` with the returned robot ID. Read the robot after a few seconds to see
+its X coordinate increase and its battery decrease:
+
+```powershell
+curl.exe http://localhost:8081/api/robots/1
+```
+
+Replace `1` here too. The response includes the updated `xPos`, `batteryLevel`,
+and `status`. The service console logs each movement and logs when a robot
+switches to `CHARGING`.
+
+This is deliberately a basic demonstration: without order coordinates or a
+warehouse map, the simulation cannot choose a destination, plan a route, or
+know when a delivery is complete. Robot-service does not read order-service's
+database; a later change can obtain order coordinates through an order-service
+API. `order-service` remains a separate service and is not changed in this phase.
