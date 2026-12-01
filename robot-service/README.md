@@ -58,10 +58,35 @@ GET /api/robots?status=IDLE
 GET /api/robots/1
 ```
 
-### Update position + battery (simulates the movement engine ticking)
+### Manually update position + battery
 ```
 PATCH /api/robots/1/position?xPos=5&yPos=3&batteryLevel=87
 ```
+
+### Request one movement step toward a target
+First assign an order to the robot. Assignment sets its status to `MOVING`:
+
+```powershell
+curl.exe -X PATCH "http://localhost:8081/api/robots/1/assign-order?orderId=42"
+```
+
+Then request one movement step:
+
+```powershell
+curl.exe -X PATCH http://localhost:8081/api/robots/1/move-step `
+  -H "Content-Type: application/json" `
+  -d '{"targetX":2,"targetY":2}'
+```
+
+The robot must have an assigned order and be `MOVING` or `DELIVERING`. Each
+request moves it by one grid cell: X changes first until it reaches `targetX`,
+then Y changes until it reaches `targetY`. Battery decreases by one only when
+the robot moves. Targets must be non-negative coordinates. A robot at zero
+battery is changed to `CHARGING` without moving; battery below 15% after a move
+also changes its status to `CHARGING`.
+
+Robot-service does not move robots on its own timer. The order-service
+delivery workflow calls this endpoint every two seconds for active orders.
 
 ### Change status (e.g. force into CHARGING)
 ```
@@ -83,44 +108,11 @@ PATCH /api/robots/1/clear-order
 DELETE /api/robots/1
 ```
 
-## Phase 2: Robot Simulation Engine
+## Phase 2: Robot movement
 
-When the service starts, Spring runs the simulation every two seconds. Each tick:
-
-1. Finds robots with status `MOVING`.
-2. Moves each one grid step in the positive X direction (`xPos + 1`); `yPos` stays unchanged.
-3. Decreases its battery by one percentage point, without going below zero.
-4. Changes its status to `CHARGING` if the new battery level is below 15%.
-5. Saves the changes to the robot-service MySQL database and logs the movement.
-
-To try it, create a robot with a battery level above 15, then change its status to
-`MOVING`. For example, from PowerShell:
-
-```powershell
-curl.exe -X POST http://localhost:8081/api/robots `
-  -H "Content-Type: application/json" `
-  -d '{"name":"Robot-Sim-01","xPos":0,"yPos":0,"batteryLevel":30}'
-```
-
-Copy the `id` from the response and set the robot to `MOVING`:
-
-```powershell
-curl.exe -X PATCH "http://localhost:8081/api/robots/1/status?status=MOVING"
-```
-
-Replace `1` with the returned robot ID. Read the robot after a few seconds to see
-its X coordinate increase and its battery decrease:
-
-```powershell
-curl.exe http://localhost:8081/api/robots/1
-```
-
-Replace `1` here too. The response includes the updated `xPos`, `batteryLevel`,
-and `status`. The service console logs each movement and logs when a robot
-switches to `CHARGING`.
-
-This is deliberately a basic demonstration: without order coordinates or a
-warehouse map, the simulation cannot choose a destination, plan a route, or
-know when a delivery is complete. Robot-service does not read order-service's
-database; a later change can obtain order coordinates through an order-service
-API. `order-service` remains a separate service and is not changed in this phase.
+The order-service owns the scheduled delivery workflow and order coordinates.
+Every two seconds it asks robot-service to move one grid cell toward the
+pickup or drop target through `PATCH /api/robots/{id}/move-step`. Robot-service
+updates only its own robot record and never reads the order-service database.
+The movement endpoint applies the X-first Manhattan route and protects battery
+from falling below zero; robots below 15% battery switch to `CHARGING`.

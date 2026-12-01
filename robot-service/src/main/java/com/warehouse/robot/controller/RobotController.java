@@ -1,5 +1,6 @@
 package com.warehouse.robot.controller;
 
+import com.warehouse.robot.dto.RobotMovementRequest;
 import com.warehouse.robot.dto.RobotRequest;
 import com.warehouse.robot.dto.RobotResponse;
 import com.warehouse.robot.entity.RobotStatus;
@@ -62,6 +63,16 @@ public class RobotController {
             @RequestParam Integer batteryLevel) {
 
         return ResponseEntity.ok(robotService.updatePositionAndBattery(id, xPos, yPos, batteryLevel));
+    }
+
+    // PATCH /api/robots/{id}/move-step - move one cell toward the supplied target
+    @PatchMapping("/{id}/move-step")
+    public ResponseEntity<RobotResponse> moveOneStep(
+            @PathVariable Long id,
+            @Valid @RequestBody RobotMovementRequest request) {
+
+        return ResponseEntity.ok(
+                robotService.moveOneStepToward(id, request.getTargetX(), request.getTargetY()));
     }
 
     // PATCH /api/robots/{id}/status - change status (e.g. move to CHARGING)

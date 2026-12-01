@@ -2,9 +2,13 @@ package com.warehouse.order.service;
 
 import com.warehouse.order.dto.OrderRequest;
 import com.warehouse.order.dto.OrderResponse;
+import com.warehouse.order.dto.RobotMovementRequest;
+import com.warehouse.order.dto.RobotStateResponse;
 import com.warehouse.order.entity.Order;
 import com.warehouse.order.entity.OrderStatus;
 import com.warehouse.order.repository.OrderRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClientException;
@@ -20,6 +24,12 @@ import java.util.stream.Collectors;
  */
 @Service
 public class OrderService {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(OrderService.class);
+    private static final String ROBOT_URL = "http://ROBOT-SERVICE/api/robots/{robotId}";
+    private static final String MOVE_STEP_URL = ROBOT_URL + "/move-step";
+    private static final String ROBOT_STATUS_URL = ROBOT_URL + "/status?status={status}";
+    private static final String CLEAR_ORDER_URL = ROBOT_URL + "/clear-order";
 
     private final OrderRepository orderRepository;
     private final RestTemplate restTemplate;
@@ -100,6 +110,112 @@ public class OrderService {
         order.setStatus(newStatus);
         Order saved = orderRepository.save(order);
         return OrderResponse.fromEntity(saved);
+    }
+
+    // Process orders owned by this service; robot state is accessed only through robot-service APIs.
+    public void advanceActiveOrders() {
+        List<Order> activeOrders = orderRepository.findByStatusIn(
+                List.of(OrderStatus.ASSIGNED, OrderStatus.IN_PROGRESS));
+
+        for (Order order : activeOrders) {
+            try {
+                advanceOrder(order);
+            } catch (RestClientException ex) {
+                LOGGER.error("Could not advance order {} through robot-service: {}",
+                        order.getId(), ex.getMessage());
+            }
+        }
+    }
+
+    private void advanceOrder(Order order) {
+        Long robotId = order.getAssignedRobotId();
+        if (robotId == null) {
+            LOGGER.warn("Skipping active order {} because it has no assigned robot", order.getId());
+            return;
+        }
+
+        Integer targetX = order.getStatus() == OrderStatus.ASSIGNED
+                ? order.getPickupX()
+                : order.getDropX();
+        Integer targetY = order.getStatus() == OrderStatus.ASSIGNED
+                ? order.getPickupY()
+                : order.getDropY();
+
+        RobotStateResponse robot = restTemplate.getForObject(ROBOT_URL, RobotStateResponse.class, robotId);
+        if (robot == null) {
+            throw new RestClientException("robot-service returned an empty robot response");
+        }
+
+        boolean atTarget = robot.getXPos().equals(targetX)
+                && robot.getYPos().equals(targetY);
+        boolean completingDropAfterPartialFailure = order.getStatus() == OrderStatus.IN_PROGRESS
+                && atTarget
+                && robot.getCurrentOrderId() == null;
+
+        if (!completingDropAfterPartialFailure
+                && !order.getId().equals(robot.getCurrentOrderId())) {
+            LOGGER.warn("Skipping order {} because robot {} is not assigned to it",
+                    order.getId(), robotId);
+            return;
+        }
+
+        if (atTarget) {
+            handleArrival(order, robot, robotId);
+            return;
+        }
+
+        if (RobotStateResponse.CHARGING.equals(robot.getStatus())) {
+            LOGGER.info("Order {} is waiting because robot {} is CHARGING", order.getId(), robotId);
+            return;
+        }
+
+        if (!RobotStateResponse.MOVING.equals(robot.getStatus())
+                && !RobotStateResponse.DELIVERING.equals(robot.getStatus())) {
+            LOGGER.warn("Skipping order {} because robot {} has status {}",
+                    order.getId(), robotId, robot.getStatus());
+            return;
+        }
+
+        RobotMovementRequest movementRequest = new RobotMovementRequest(targetX, targetY);
+        RobotStateResponse movedRobot = restTemplate.patchForObject(
+                MOVE_STEP_URL, movementRequest, RobotStateResponse.class, robotId);
+        if (movedRobot == null) {
+            throw new RestClientException("robot-service returned an empty movement response");
+        }
+
+        if (movedRobot.getXPos().equals(targetX)
+                && movedRobot.getYPos().equals(targetY)) {
+            handleArrival(order, movedRobot, robotId);
+        }
+    }
+
+    private void handleArrival(Order order, RobotStateResponse robot, Long robotId) {
+        if (order.getStatus() == OrderStatus.ASSIGNED) {
+            if (!RobotStateResponse.CHARGING.equals(robot.getStatus())) {
+                restTemplate.patchForObject(
+                        ROBOT_STATUS_URL, null, Void.class, robotId, RobotStateResponse.DELIVERING);
+            }
+            order.setStatus(OrderStatus.IN_PROGRESS);
+            orderRepository.save(order);
+            LOGGER.info("Robot {} reached pickup for order {}; order is now IN_PROGRESS",
+                    robotId, order.getId());
+            return;
+        }
+
+        if (order.getStatus() == OrderStatus.IN_PROGRESS) {
+            if (order.getId().equals(robot.getCurrentOrderId())) {
+                restTemplate.patchForObject(CLEAR_ORDER_URL, null, Void.class, robotId);
+            }
+            if (!RobotStateResponse.IDLE.equals(robot.getStatus())
+                    && !RobotStateResponse.CHARGING.equals(robot.getStatus())) {
+                restTemplate.patchForObject(
+                        ROBOT_STATUS_URL, null, Void.class, robotId, RobotStateResponse.IDLE);
+            }
+            order.setStatus(OrderStatus.COMPLETED);
+            orderRepository.save(order);
+            LOGGER.info("Robot {} reached drop location for order {}; order is COMPLETED",
+                    robotId, order.getId());
+        }
     }
 
     public void deleteOrder(Long id) {

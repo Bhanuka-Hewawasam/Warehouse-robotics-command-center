@@ -5,6 +5,8 @@ import com.warehouse.robot.dto.RobotResponse;
 import com.warehouse.robot.entity.Robot;
 import com.warehouse.robot.entity.RobotStatus;
 import com.warehouse.robot.repository.RobotRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -18,6 +20,8 @@ import java.util.stream.Collectors;
  */
 @Service
 public class RobotService {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(RobotService.class);
 
     private final RobotRepository robotRepository;
 
@@ -76,6 +80,64 @@ public class RobotService {
         return RobotResponse.fromEntity(saved);
     }
 
+    // Move one grid cell toward the target, prioritizing X before Y
+    public RobotResponse moveOneStepToward(Long id, Integer targetX, Integer targetY) {
+        if (id == null || id <= 0) {
+            throw new IllegalArgumentException("Robot ID must be greater than zero");
+        }
+        if (targetX == null || targetY == null) {
+            throw new IllegalArgumentException("Target coordinates are required");
+        }
+        if (targetX < 0 || targetY < 0) {
+            throw new IllegalArgumentException("Target coordinates must be zero or greater");
+        }
+
+        Robot robot = findRobotOrThrow(id);
+        if (robot.getCurrentOrderId() == null) {
+            throw new IllegalArgumentException("Robot must have an assigned order to move");
+        }
+        if (robot.getStatus() != RobotStatus.MOVING && robot.getStatus() != RobotStatus.DELIVERING) {
+            throw new IllegalArgumentException("Robot must be MOVING or DELIVERING to move");
+        }
+
+        if (robot.getBatteryLevel() <= 0) {
+            robot.setStatus(RobotStatus.CHARGING);
+            LOGGER.info("Robot {} has no battery remaining; changing status to CHARGING", robot.getName());
+            return RobotResponse.fromEntity(robotRepository.save(robot));
+        }
+
+        Integer previousX = robot.getXPos();
+        Integer previousY = robot.getYPos();
+
+        if (!previousX.equals(targetX)) {
+            robot.setXPos(previousX + Integer.compare(targetX, previousX));
+        } else if (!previousY.equals(targetY)) {
+            robot.setYPos(previousY + Integer.compare(targetY, previousY));
+        } else {
+            LOGGER.info("Robot {} is already at target ({}, {})", robot.getName(), targetX, targetY);
+            return RobotResponse.fromEntity(robot);
+        }
+
+        int newBatteryLevel = Math.max(0, robot.getBatteryLevel() - 1);
+        robot.setBatteryLevel(newBatteryLevel);
+        if (newBatteryLevel < 15) {
+            robot.setStatus(RobotStatus.CHARGING);
+            LOGGER.info("Robot {} battery is {}%; changing status to CHARGING",
+                    robot.getName(), newBatteryLevel);
+        }
+
+        Robot savedRobot = robotRepository.save(robot);
+        LOGGER.info("Robot {} moved one step from ({}, {}) to ({}, {}); battery={}%, status={}",
+                savedRobot.getName(),
+                previousX,
+                previousY,
+                savedRobot.getXPos(),
+                savedRobot.getYPos(),
+                savedRobot.getBatteryLevel(),
+                savedRobot.getStatus());
+        return RobotResponse.fromEntity(savedRobot);
+    }
+
     // Change a robot's status (e.g. IDLE -> MOVING, or MOVING -> CHARGING)
     public RobotResponse updateStatus(Long id, RobotStatus newStatus) {
         Robot robot = findRobotOrThrow(id);
@@ -113,4 +175,5 @@ public class RobotService {
         return robotRepository.findById(id)
                 .orElseThrow(() -> new RobotNotFoundException(id));
     }
+
 }

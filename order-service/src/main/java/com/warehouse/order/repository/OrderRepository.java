@@ -4,6 +4,7 @@ import com.warehouse.order.entity.Order;
 import com.warehouse.order.entity.OrderStatus;
 import org.springframework.data.jpa.repository.JpaRepository;
 
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -20,4 +21,7 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 
     // Used to look up every order currently carried by a specific robot
     List<Order> findByAssignedRobotId(Long robotId);
+
+    // Used by the delivery simulation to find orders that are being processed
+    List<Order> findByStatusIn(Collection<OrderStatus> statuses);
 }
