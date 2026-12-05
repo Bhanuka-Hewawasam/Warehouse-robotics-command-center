@@ -4,6 +4,7 @@ import com.warehouse.robot.dto.RobotRequest;
 import com.warehouse.robot.dto.RobotResponse;
 import com.warehouse.robot.entity.Robot;
 import com.warehouse.robot.entity.RobotStatus;
+import com.warehouse.robot.messaging.BatteryLowEventPublisher;
 import com.warehouse.robot.repository.RobotRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -24,10 +25,14 @@ public class RobotService {
     private static final Logger LOGGER = LoggerFactory.getLogger(RobotService.class);
 
     private final RobotRepository robotRepository;
+    private final BatteryLowEventPublisher batteryLowEventPublisher;
 
     @Autowired
-    public RobotService(RobotRepository robotRepository) {
+    public RobotService(
+            RobotRepository robotRepository,
+            BatteryLowEventPublisher batteryLowEventPublisher) {
         this.robotRepository = robotRepository;
+        this.batteryLowEventPublisher = batteryLowEventPublisher;
     }
 
     // Create a new robot, starting as IDLE
@@ -118,8 +123,10 @@ public class RobotService {
             return RobotResponse.fromEntity(robot);
         }
 
-        int newBatteryLevel = Math.max(0, robot.getBatteryLevel() - 1);
+        int previousBatteryLevel = robot.getBatteryLevel();
+        int newBatteryLevel = Math.max(0, previousBatteryLevel - 1);
         robot.setBatteryLevel(newBatteryLevel);
+        boolean crossedLowBatteryThreshold = previousBatteryLevel >= 15 && newBatteryLevel < 15;
         if (newBatteryLevel < 15) {
             robot.setStatus(RobotStatus.CHARGING);
             LOGGER.info("Robot {} battery is {}%; changing status to CHARGING",
@@ -127,6 +134,13 @@ public class RobotService {
         }
 
         Robot savedRobot = robotRepository.save(robot);
+        if (crossedLowBatteryThreshold) {
+            batteryLowEventPublisher.publishBatteryLow(
+                    savedRobot.getId(),
+                    savedRobot.getCurrentOrderId(),
+                    savedRobot.getBatteryLevel());
+        }
+
         LOGGER.info("Robot {} moved one step from ({}, {}) to ({}, {}); battery={}%, status={}",
                 savedRobot.getName(),
                 previousX,

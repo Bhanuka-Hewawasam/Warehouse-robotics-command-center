@@ -5,6 +5,12 @@ spring:
   application:
     name: order-service
 
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USERNAME:guest}
+    password: ${RABBITMQ_PASSWORD:guest}
+
   datasource:
     # Port 3308 matches the "mysql-order-db" container's host port in docker-compose.yml
     url: jdbc:mysql://localhost:3308/order_db?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
