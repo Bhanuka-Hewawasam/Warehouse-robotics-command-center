@@ -5,6 +5,7 @@ import com.warehouse.order.dto.BatteryLowEvent;
 import com.warehouse.order.entity.Order;
 import com.warehouse.order.entity.OrderStatus;
 import com.warehouse.order.repository.OrderRepository;
+import com.warehouse.order.service.OrderReassignmentJobService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
@@ -21,9 +22,13 @@ public class BatteryLowEventListener {
             List.of(OrderStatus.ASSIGNED, OrderStatus.IN_PROGRESS);
 
     private final OrderRepository orderRepository;
+    private final OrderReassignmentJobService reassignmentJobService;
 
-    public BatteryLowEventListener(OrderRepository orderRepository) {
+    public BatteryLowEventListener(
+            OrderRepository orderRepository,
+            OrderReassignmentJobService reassignmentJobService) {
         this.orderRepository = orderRepository;
+        this.reassignmentJobService = reassignmentJobService;
     }
 
     @RabbitListener(queues = RabbitMqConfig.BATTERY_LOW_QUEUE_NAME)
@@ -46,6 +51,7 @@ public class BatteryLowEventListener {
             return;
         }
 
+        reassignmentJobService.enqueue(event);
         LOGGER.info("BatteryLowEvent {} received: robot {} has battery {}% and active order {} ({})",
                 event.getEventId(),
                 event.getRobotId(),

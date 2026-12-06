@@ -5,8 +5,10 @@ import com.warehouse.order.dto.OrderResponse;
 import com.warehouse.order.dto.RobotMovementRequest;
 import com.warehouse.order.dto.RobotStateResponse;
 import com.warehouse.order.entity.Order;
+import com.warehouse.order.entity.OrderReassignmentJobStatus;
 import com.warehouse.order.entity.OrderStatus;
 import com.warehouse.order.repository.OrderRepository;
+import com.warehouse.order.repository.OrderReassignmentJobRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -30,13 +32,20 @@ public class OrderService {
     private static final String MOVE_STEP_URL = ROBOT_URL + "/move-step";
     private static final String ROBOT_STATUS_URL = ROBOT_URL + "/status?status={status}";
     private static final String CLEAR_ORDER_URL = ROBOT_URL + "/clear-order";
+    private static final List<OrderReassignmentJobStatus> ACTIVE_REASSIGNMENT_JOB_STATUSES =
+            List.of(OrderReassignmentJobStatus.PENDING, OrderReassignmentJobStatus.PROCESSING);
 
     private final OrderRepository orderRepository;
+    private final OrderReassignmentJobRepository reassignmentJobRepository;
     private final RestTemplate restTemplate;
 
     @Autowired
-    public OrderService(OrderRepository orderRepository, RestTemplate restTemplate) {
+    public OrderService(
+            OrderRepository orderRepository,
+            OrderReassignmentJobRepository reassignmentJobRepository,
+            RestTemplate restTemplate) {
         this.orderRepository = orderRepository;
+        this.reassignmentJobRepository = reassignmentJobRepository;
         this.restTemplate = restTemplate;
     }
 
@@ -118,6 +127,12 @@ public class OrderService {
                 List.of(OrderStatus.ASSIGNED, OrderStatus.IN_PROGRESS));
 
         for (Order order : activeOrders) {
+            if (reassignmentJobRepository.existsByOrderIdAndStatusIn(
+                    order.getId(), ACTIVE_REASSIGNMENT_JOB_STATUSES)) {
+                LOGGER.info("Skipping order {} while reassignment is active", order.getId());
+                continue;
+            }
+
             try {
                 advanceOrder(order);
             } catch (RestClientException ex) {

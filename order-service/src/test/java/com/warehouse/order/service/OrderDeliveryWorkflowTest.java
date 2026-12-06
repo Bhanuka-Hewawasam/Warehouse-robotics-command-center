@@ -3,8 +3,10 @@ package com.warehouse.order.service;
 import com.warehouse.order.dto.RobotMovementRequest;
 import com.warehouse.order.dto.RobotStateResponse;
 import com.warehouse.order.entity.Order;
+import com.warehouse.order.entity.OrderReassignmentJobStatus;
 import com.warehouse.order.entity.OrderStatus;
 import com.warehouse.order.repository.OrderRepository;
+import com.warehouse.order.repository.OrderReassignmentJobRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -17,6 +19,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
@@ -34,6 +37,9 @@ class OrderDeliveryWorkflowTest {
 
     @Mock
     private OrderRepository orderRepository;
+
+    @Mock
+    private OrderReassignmentJobRepository reassignmentJobRepository;
 
     @Mock
     private RestTemplate restTemplate;
@@ -109,6 +115,20 @@ class OrderDeliveryWorkflowTest {
         assertEquals(OrderStatus.IN_PROGRESS, order.getStatus());
         verify(restTemplate, never()).patchForObject(eq(ROBOT_STATUS_URL), isNull(),
                 eq(Void.class), eq(7L), eq("DELIVERING"));
+    }
+
+    @Test
+    void skipsOrderWhileReassignmentJobIsActive() {
+        Order order = createOrder(OrderStatus.ASSIGNED);
+        when(orderRepository.findByStatusIn(any())).thenReturn(List.of(order));
+        when(reassignmentJobRepository.existsByOrderIdAndStatusIn(
+                eq(42L), anyCollection())).thenReturn(true);
+
+        orderService.advanceActiveOrders();
+
+        verify(restTemplate, never()).getForObject(
+                eq(ROBOT_URL), eq(RobotStateResponse.class), eq(7L));
+        verify(orderRepository, never()).save(order);
     }
 
     @Test
