@@ -42,7 +42,8 @@ public class RabbitMqConfig {
     public MessageConverter rabbitMessageConverter(ObjectMapper objectMapper) {
         DefaultClassMapper classMapper = new DefaultClassMapper();
         classMapper.setIdClassMapping(Map.<String, Class<?>>of(
-                "battery-low-event", BatteryLowEvent.class));
+                "battery-low-event", BatteryLowEvent.class,
+                "com.warehouse.robot.dto.BatteryLowEvent", BatteryLowEvent.class));
 
         Jackson2JsonMessageConverter converter = new Jackson2JsonMessageConverter(objectMapper);
         converter.setClassMapper(classMapper);
