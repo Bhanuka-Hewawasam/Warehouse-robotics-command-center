@@ -1,6 +1,7 @@
 package com.warehouse.order.dto;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonProperty;
 
 @JsonIgnoreProperties(ignoreUnknown = true)
 public class RobotCandidateResponse {
@@ -24,6 +25,7 @@ public class RobotCandidateResponse {
         return xPos;
     }
 
+    @JsonProperty("xPos")
     public void setXPos(Integer xPos) {
         this.xPos = xPos;
     }
@@ -32,6 +34,7 @@ public class RobotCandidateResponse {
         return yPos;
     }
 
+    @JsonProperty("yPos")
     public void setYPos(Integer yPos) {
         this.yPos = yPos;
     }
