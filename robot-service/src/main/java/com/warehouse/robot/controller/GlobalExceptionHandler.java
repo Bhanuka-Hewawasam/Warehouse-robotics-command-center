@@ -1,6 +1,7 @@
 package com.warehouse.robot.controller;
 
 import com.warehouse.robot.service.RobotNotFoundException;
+import com.warehouse.robot.service.RobotClaimConflictException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -28,6 +29,11 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Map<String, Object>> handleBadRequest(IllegalArgumentException ex) {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(buildError(ex.getMessage()));
+    }
+
+    @ExceptionHandler(RobotClaimConflictException.class)
+    public ResponseEntity<Map<String, Object>> handleClaimConflict(RobotClaimConflictException ex) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(buildError(ex.getMessage()));
     }
 
     // @Valid validation failures on RobotRequest (e.g. missing name) -> 400

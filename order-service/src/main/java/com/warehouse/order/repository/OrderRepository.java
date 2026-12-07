@@ -3,6 +3,10 @@ package com.warehouse.order.repository;
 import com.warehouse.order.entity.Order;
 import com.warehouse.order.entity.OrderStatus;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Collection;
 import java.util.List;
@@ -24,4 +28,21 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 
     // Used by the delivery simulation to find orders that are being processed
     List<Order> findByStatusIn(Collection<OrderStatus> statuses);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Transactional
+    @Query("""
+            update Order entity
+            set entity.assignedRobotId = :newRobotId,
+                entity.lastUpdated = :updatedAt
+            where entity.id = :orderId
+              and entity.assignedRobotId = :oldRobotId
+              and entity.status in :activeStatuses
+            """)
+    int reassignRobotIfStillOwned(
+            @Param("orderId") Long orderId,
+            @Param("oldRobotId") Long oldRobotId,
+            @Param("newRobotId") Long newRobotId,
+            @Param("updatedAt") java.time.LocalDateTime updatedAt,
+            @Param("activeStatuses") Collection<OrderStatus> activeStatuses);
 }

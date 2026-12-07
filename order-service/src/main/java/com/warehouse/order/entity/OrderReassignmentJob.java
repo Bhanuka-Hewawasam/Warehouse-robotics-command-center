@@ -46,11 +46,24 @@ public class OrderReassignmentJob {
     @Column(nullable = false)
     private OrderReassignmentJobStatus status;
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 32, columnDefinition = "varchar(32) default 'READY'")
+    private OrderReassignmentJobStage stage;
+
+    @Column(name = "candidate_robot_id")
+    private Long candidateRobotId;
+
     @Column(name = "attempt_count", nullable = false)
     private Integer attemptCount;
 
     @Column(name = "next_attempt_at", nullable = false)
     private LocalDateTime nextAttemptAt;
+
+    @Column(name = "lease_until")
+    private LocalDateTime leaseUntil;
+
+    @Column(name = "lease_token", length = 36)
+    private String leaseToken;
 
     @Column(name = "last_error", length = 2000)
     private String lastError;
@@ -76,6 +89,7 @@ public class OrderReassignmentJob {
         this.batteryLevel = batteryLevel;
         this.eventOccurredAt = eventOccurredAt;
         this.status = OrderReassignmentJobStatus.PENDING;
+        this.stage = OrderReassignmentJobStage.READY;
         this.attemptCount = 0;
         this.nextAttemptAt = LocalDateTime.now();
         this.createdAt = LocalDateTime.now();
@@ -123,6 +137,30 @@ public class OrderReassignmentJob {
 
     public OrderReassignmentJobStatus getStatus() {
         return status;
+    }
+
+    public OrderReassignmentJobStage getStage() {
+        return stage;
+    }
+
+    public void setStage(OrderReassignmentJobStage stage) {
+        this.stage = stage;
+    }
+
+    public Long getCandidateRobotId() {
+        return candidateRobotId;
+    }
+
+    public void setCandidateRobotId(Long candidateRobotId) {
+        this.candidateRobotId = candidateRobotId;
+    }
+
+    public LocalDateTime getLeaseUntil() {
+        return leaseUntil;
+    }
+
+    public String getLeaseToken() {
+        return leaseToken;
     }
 
     public void setStatus(OrderReassignmentJobStatus status) {

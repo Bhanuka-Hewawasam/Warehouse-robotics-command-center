@@ -1,10 +1,12 @@
 package com.warehouse.robot.service;
 
 import com.warehouse.robot.dto.RobotResponse;
+import com.warehouse.robot.dto.RobotReassignmentClaimRequest;
 import com.warehouse.robot.entity.Robot;
 import com.warehouse.robot.entity.RobotStatus;
 import com.warehouse.robot.messaging.BatteryLowEventPublisher;
 import com.warehouse.robot.repository.RobotRepository;
+import com.warehouse.robot.service.RobotClaimConflictException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InOrder;
@@ -124,6 +126,45 @@ class RobotServiceTest {
                 () -> robotService.moveOneStepToward(0L, 1, 1));
         assertThrows(IllegalArgumentException.class,
                 () -> robotService.moveOneStepToward(1L, -1, 1));
+    }
+
+    @Test
+    void normalAssignmentCannotOverwriteAnAssignedRobot() {
+        Robot robot = createMovingRobot(70);
+        when(robotRepository.findById(1L)).thenReturn(Optional.of(robot));
+        when(robotRepository.assignIfIdle(
+                1L, 99L, RobotStatus.IDLE, RobotStatus.MOVING)).thenReturn(0);
+
+        assertThrows(RobotClaimConflictException.class,
+                () -> robotService.assignOrder(1L, 99L));
+
+        verify(robotRepository, never()).save(robot);
+    }
+
+    @Test
+    void reconcilesClaimWhenAnotherRequestAlreadyClaimedForSameOrder() {
+        Robot idleRobot = new Robot("Robot-Test", 0, 0, 80, RobotStatus.IDLE);
+        idleRobot.setId(1L);
+        Robot claimedRobot = new Robot("Robot-Test", 0, 0, 80, RobotStatus.MOVING);
+        claimedRobot.setId(1L);
+        claimedRobot.setCurrentOrderId(99L);
+
+        RobotReassignmentClaimRequest request = new RobotReassignmentClaimRequest();
+        request.setOrderId(99L);
+        request.setRequiredBattery(50);
+        request.setExpectedX(0);
+        request.setExpectedY(0);
+        request.setTargetStatus(RobotStatus.MOVING);
+
+        when(robotRepository.findById(1L))
+                .thenReturn(Optional.of(idleRobot), Optional.of(claimedRobot));
+        when(robotRepository.claimForReassignment(
+                1L, 99L, RobotStatus.MOVING, RobotStatus.IDLE, 50, 0, 0)).thenReturn(0);
+
+        RobotResponse response = robotService.claimForReassignment(1L, request);
+
+        assertEquals(99L, response.getCurrentOrderId());
+        assertEquals(RobotStatus.MOVING, response.getStatus());
     }
 
     private @NonNull Robot createMovingRobot(int batteryLevel) {

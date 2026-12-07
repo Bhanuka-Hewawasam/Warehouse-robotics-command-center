@@ -2,6 +2,7 @@ package com.warehouse.robot.controller;
 
 import com.warehouse.robot.dto.RobotMovementRequest;
 import com.warehouse.robot.dto.RobotRequest;
+import com.warehouse.robot.dto.RobotReassignmentClaimRequest;
 import com.warehouse.robot.dto.RobotResponse;
 import com.warehouse.robot.entity.RobotStatus;
 import com.warehouse.robot.service.RobotService;
@@ -93,10 +94,35 @@ public class RobotController {
         return ResponseEntity.ok(robotService.assignOrder(id, orderId));
     }
 
+    @PatchMapping("/{id}/reassignment-claim")
+    public ResponseEntity<RobotResponse> claimForReassignment(
+            @PathVariable Long id,
+            @Valid @RequestBody RobotReassignmentClaimRequest request) {
+
+        return ResponseEntity.ok(robotService.claimForReassignment(id, request));
+    }
+
     // PATCH /api/robots/{id}/clear-order - remove the assigned order (before reassigning it elsewhere)
     @PatchMapping("/{id}/clear-order")
     public ResponseEntity<RobotResponse> clearOrder(@PathVariable Long id) {
         return ResponseEntity.ok(robotService.clearOrder(id));
+    }
+
+    @PatchMapping("/{id}/clear-order-if-assigned")
+    public ResponseEntity<RobotResponse> clearOrderIfAssigned(
+            @PathVariable Long id,
+            @RequestParam Long orderId) {
+
+        return ResponseEntity.ok(robotService.clearOrderIfAssigned(id, orderId));
+    }
+
+    @PatchMapping("/{id}/release-reassignment-claim")
+    public ResponseEntity<RobotResponse> releaseReassignmentClaim(
+            @PathVariable Long id,
+            @RequestParam Long orderId,
+            @RequestParam RobotStatus expectedStatus) {
+
+        return ResponseEntity.ok(robotService.releaseReassignmentClaim(id, orderId, expectedStatus));
     }
 
     // DELETE /api/robots/{id}

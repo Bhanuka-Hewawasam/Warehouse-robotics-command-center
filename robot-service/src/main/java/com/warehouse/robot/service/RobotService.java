@@ -1,6 +1,7 @@
 package com.warehouse.robot.service;
 
 import com.warehouse.robot.dto.RobotRequest;
+import com.warehouse.robot.dto.RobotReassignmentClaimRequest;
 import com.warehouse.robot.dto.RobotResponse;
 import com.warehouse.robot.entity.Robot;
 import com.warehouse.robot.entity.RobotStatus;
@@ -10,6 +11,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.stream.Collectors;
@@ -161,12 +163,14 @@ public class RobotService {
     }
 
     // Assign an order to a robot
+    @Transactional
     public RobotResponse assignOrder(Long id, Long orderId) {
-        Robot robot = findRobotOrThrow(id);
-        robot.setCurrentOrderId(orderId);
-        robot.setStatus(RobotStatus.MOVING);
-        Robot saved = robotRepository.save(robot);
-        return RobotResponse.fromEntity(saved);
+        findRobotOrThrow(id);
+        if (robotRepository.assignIfIdle(id, orderId, RobotStatus.IDLE, RobotStatus.MOVING) != 1) {
+            throw new RobotClaimConflictException(
+                    "Robot " + id + " is not available for order " + orderId);
+        }
+        return getRobotById(id);
     }
 
     // Clear a robot's assigned order (e.g. after delivery completes, or before reassignment)
@@ -175,6 +179,77 @@ public class RobotService {
         robot.setCurrentOrderId(null);
         Robot saved = robotRepository.save(robot);
         return RobotResponse.fromEntity(saved);
+    }
+
+    @Transactional
+    public RobotResponse claimForReassignment(Long id, RobotReassignmentClaimRequest request) {
+        if (request.getTargetStatus() != RobotStatus.MOVING
+                && request.getTargetStatus() != RobotStatus.DELIVERING) {
+            throw new IllegalArgumentException("Reassigned robot must be MOVING or DELIVERING");
+        }
+
+        Robot robot = findRobotOrThrow(id);
+        if (request.getOrderId().equals(robot.getCurrentOrderId())) {
+            if (request.getTargetStatus() == robot.getStatus()) {
+                return RobotResponse.fromEntity(robot);
+            }
+            if ((robot.getStatus() == RobotStatus.MOVING || robot.getStatus() == RobotStatus.DELIVERING)
+                    && robotRepository.updateReassignmentStatus(
+                    id, request.getOrderId(), robot.getStatus(), request.getTargetStatus()) == 1) {
+                return getRobotById(id);
+            }
+            Robot updatedRobot = findRobotOrThrow(id);
+            if (request.getOrderId().equals(updatedRobot.getCurrentOrderId())
+                    && request.getTargetStatus() == updatedRobot.getStatus()) {
+                return RobotResponse.fromEntity(updatedRobot);
+            }
+            throw new RobotClaimConflictException(
+                    "Robot " + id + " already holds order " + request.getOrderId()
+                            + " in an incompatible state");
+        }
+
+        int claimed = robotRepository.claimForReassignment(
+                id,
+                request.getOrderId(),
+                request.getTargetStatus(),
+                RobotStatus.IDLE,
+                request.getRequiredBattery(),
+                request.getExpectedX(),
+                request.getExpectedY());
+        if (claimed != 1) {
+            Robot updatedRobot = findRobotOrThrow(id);
+            if (request.getOrderId().equals(updatedRobot.getCurrentOrderId())
+                    && request.getTargetStatus() == updatedRobot.getStatus()) {
+                return RobotResponse.fromEntity(updatedRobot);
+            }
+            throw new RobotClaimConflictException(
+                    "Robot " + id + " is no longer eligible for reassignment");
+        }
+        return getRobotById(id);
+    }
+
+    @Transactional
+    public RobotResponse clearOrderIfAssigned(Long id, Long expectedOrderId) {
+        findRobotOrThrow(id);
+        if (robotRepository.clearOrderIfAssigned(id, expectedOrderId) != 1) {
+            throw new RobotClaimConflictException(
+                    "Robot " + id + " is not assigned to order " + expectedOrderId);
+        }
+        return getRobotById(id);
+    }
+
+    @Transactional
+    public RobotResponse releaseReassignmentClaim(
+            Long id,
+            Long orderId,
+            RobotStatus expectedStatus) {
+        findRobotOrThrow(id);
+        if (robotRepository.releaseReassignmentClaim(
+                id, orderId, expectedStatus, RobotStatus.IDLE) != 1) {
+            throw new RobotClaimConflictException(
+                    "Robot " + id + " no longer holds reassignment claim for order " + orderId);
+        }
+        return getRobotById(id);
     }
 
     public void deleteRobot(Long id) {
