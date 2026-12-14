@@ -1,0 +1,16 @@
+ README.md                                          |  45 [32m+++[m[31m--[m
+ .../com/warehouse/order/config/RabbitMqConfig.java |  25 [32m++[m[31m-[m
+ .../warehouse/order/dto/OrderReassignedEvent.java  |  57 [32m++++++[m
+ .../warehouse/order/entity/OrderEventOutbox.java   | 147 [32m++++++++++++++[m
+ .../order/entity/OrderEventOutboxStatus.java       |   7 [32m+[m
+ .../repository/OrderEventOutboxRepository.java     |  92 [32m+++++++++[m
+ .../order/repository/OrderRepository.java          |   7 [32m+[m
+ .../order/service/OrderEventOutboxPublisher.java   | 158 [32m+++++++++++++++[m
+ .../OrderReassignmentCompletionService.java        | 115 [32m+++++++++++[m
+ .../service/OrderReassignmentJobProcessor.java     |  10 [32m+[m[31m-[m
+ order-service/src/main/resources/application.yml   |   4 [32m+[m
+ .../warehouse/order/config/RabbitMqConfigTest.java |  42 [32m++++[m
+ .../service/OrderEventOutboxPublisherTest.java     | 213 [32m+++++++++++++++++++++[m
+ .../service/OrderReassignmentJobProcessorTest.java |  12 [32m+[m[31m-[m
+ .../OrderReassignmentOutboxTransactionTest.java    | 177 [32m+++++++++++++++++[m
+ 15 files changed, 1085 insertions(+), 26 deletions(-)
