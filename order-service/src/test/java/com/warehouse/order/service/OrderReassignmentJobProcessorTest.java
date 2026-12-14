@@ -44,6 +44,9 @@ class OrderReassignmentJobProcessorTest {
     private OrderReassignmentJobService jobService;
 
     @Mock
+    private OrderReassignmentCompletionService completionService;
+
+    @Mock
     private OrderRepository orderRepository;
 
     @Mock
@@ -159,9 +162,7 @@ class OrderReassignmentJobProcessorTest {
                 recovered, OrderReassignmentJobStage.CANDIDATE_CLAIMED, 8L)).thenReturn(true);
         when(jobService.updateProgress(
                 recovered, OrderReassignmentJobStage.ORDER_UPDATED, 8L)).thenReturn(true);
-        when(jobService.updateProgress(
-                recovered, OrderReassignmentJobStage.OLD_ROBOT_CLEARED, 8L)).thenReturn(true);
-        when(jobService.complete(recovered)).thenReturn(true);
+        when(completionService.complete(recovered)).thenReturn(true);
 
         processor().processNextDueJob();
 
@@ -169,7 +170,7 @@ class OrderReassignmentJobProcessorTest {
                 RobotCandidateResponse[].class, "IDLE");
         verify(restTemplate, times(1)).patchForObject(
                 eq(CLAIM_URL), any(), eq(RobotCandidateResponse.class), eq(8L));
-        verify(jobService).complete(recovered);
+        verify(completionService).complete(recovered);
     }
 
     @Test
@@ -261,7 +262,8 @@ class OrderReassignmentJobProcessorTest {
     }
 
     private OrderReassignmentJobProcessor processor() {
-        return new OrderReassignmentJobProcessor(jobService, orderRepository, restTemplate);
+        return new OrderReassignmentJobProcessor(
+                jobService, completionService, orderRepository, restTemplate);
     }
 
     private Order createOrder(OrderStatus status) {

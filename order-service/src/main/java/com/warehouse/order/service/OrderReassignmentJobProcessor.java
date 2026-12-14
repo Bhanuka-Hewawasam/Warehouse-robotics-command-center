@@ -36,14 +36,17 @@ public class OrderReassignmentJobProcessor {
             List.of(OrderStatus.ASSIGNED, OrderStatus.IN_PROGRESS);
 
     private final OrderReassignmentJobService jobService;
+    private final OrderReassignmentCompletionService completionService;
     private final OrderRepository orderRepository;
     private final RestTemplate restTemplate;
 
     public OrderReassignmentJobProcessor(
             OrderReassignmentJobService jobService,
+            OrderReassignmentCompletionService completionService,
             OrderRepository orderRepository,
             RestTemplate restTemplate) {
         this.jobService = jobService;
+        this.completionService = completionService;
         this.orderRepository = orderRepository;
         this.restTemplate = restTemplate;
     }
@@ -95,7 +98,7 @@ public class OrderReassignmentJobProcessor {
                     }
                 }
                 case OLD_ROBOT_CLEARED -> {
-                    jobService.complete(job);
+                    completionService.complete(job);
                     return;
                 }
             }
@@ -269,10 +272,7 @@ public class OrderReassignmentJobProcessor {
                     job.getOldRobotId(),
                     job.getOrderId());
         }
-        if (!updateStage(job, OrderReassignmentJobStage.OLD_ROBOT_CLEARED, job.getCandidateRobotId())) {
-            return false;
-        }
-        jobService.complete(job);
+        completionService.complete(job);
         return false;
     }
 

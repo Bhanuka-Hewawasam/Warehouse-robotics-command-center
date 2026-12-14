@@ -11,22 +11,23 @@ scheduled delivery workflow that moves robots across a grid.
 | Phase 0 | Complete | Eureka Discovery Server, API Gateway, Docker Compose infrastructure, separate Robot and Order MySQL databases, and RabbitMQ infrastructure |
 | Phase 1 | Complete | Robot Service, Order Service, REST APIs, Eureka registration, and order-to-robot assignment through Eureka |
 | Phase 2 | Complete | One-step robot movement, pickup/drop coordinates, scheduled order delivery workflow, and battery/status updates |
+| Phase 3 | In progress | Battery-low event handling, automatic robot reassignment, and transactional publication of completed reassignment events |
 
 ### Future phases
 
 These features are not implemented yet:
 
-- RabbitMQ event publishing and event-driven service behavior
-- Automatic reassignment when a robot enters `CHARGING`
 - Notification Service
 - WebSocket/STOMP updates
 - React dashboard
 - Authentication
 
-RabbitMQ is currently infrastructure only. It is available in Docker Compose,
-but the services do not yet publish or consume RabbitMQ events. The API Gateway
-configuration includes a `/ws/**` route placeholder; WebSocket/STOMP and a
-Notification Service are not implemented.
+RabbitMQ carries the Robot Service's battery-low event to the Order Service.
+After a reassignment job completes, the Order Service publishes an
+`OrderReassignedEvent` through a transactional outbox. The durable
+`order.order-reassigned` queue is ready for a future consumer; the Notification
+Service and WebSocket/STOMP updates are not implemented. The API Gateway's
+`/ws/**` route remains a placeholder.
 
 ## Current architecture
 
@@ -54,13 +55,20 @@ Notification Service are not implemented.
                  | Service registry     |
                  +----------------------+
 
-        RabbitMQ :5672 (AMQP) / :15672 (management UI)
-        Infrastructure only; no event publishing/consuming yet.
+        +-------------------------+
+        | RabbitMQ :5672          |
+        | warehouse.events        |
+        | order.order-reassigned  |
+        +-------------------------+
+        Robot Service publishes battery-low events.
+        Order Service consumes them and publishes completed
+        reassignment events through its outbox.
 ```
 
 The Order Service finds and calls the Robot Service through Eureka. Each
-service owns its own database. RabbitMQ is not part of the current delivery
-workflow.
+service owns its own database. RabbitMQ carries battery-low events that trigger
+robot reassignment and receives reassignment-completed events from the Order
+Service outbox.
 
 ## Ports and local URLs
 
@@ -72,7 +80,7 @@ workflow.
 | Order Service | 8082 | Order REST API |
 | Robot MySQL | 3307 | Host port mapped to the Robot database container |
 | Order MySQL | 3308 | Host port mapped to the Order database container |
-| RabbitMQ | 5672 | AMQP broker port; infrastructure only currently |
+| RabbitMQ | 5672 | AMQP broker for battery-low and order-reassigned events |
 | RabbitMQ Management UI | 15672 | `http://localhost:15672` (local Compose credentials: `guest` / `guest`) |
 
 Robot and Order APIs are available directly on their service ports and through
@@ -141,9 +149,18 @@ Manhattan-style: X moves first until the target X coordinate is reached, then Y
 moves toward the target. Battery decreases by one for each movement, never
 falls below zero, and a robot with battery below 15% changes to `CHARGING`.
 
-There is no automatic reassignment when a robot enters `CHARGING`. The active
-order waits until reassignment is implemented; it does not automatically move
-to another robot.
+When a robot enters `CHARGING` with an active order, the Robot Service
+publishes a battery-low event. The Order Service records and processes a
+reassignment job, selects an eligible replacement robot, and transfers the
+order while preserving its current delivery status. Once the job reaches
+`COMPLETED` / `OLD_ROBOT_CLEARED`, the Order Service records an
+`OrderReassignedEvent` in its database outbox in the same transaction as that
+terminal job state. A scheduled publisher sends pending outbox events to the
+durable `warehouse.events` exchange using the `order.reassigned` routing key
+and marks them published only after RabbitMQ confirms a routed message.
+Publication is at-least-once; consumers should deduplicate messages by
+`eventId`. No Notification Service currently consumes the durable
+`order.order-reassigned` queue.
 
 ## REST API overview
 

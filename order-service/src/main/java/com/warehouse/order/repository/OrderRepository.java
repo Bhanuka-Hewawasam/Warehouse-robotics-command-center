@@ -2,14 +2,17 @@ package com.warehouse.order.repository;
 
 import com.warehouse.order.entity.Order;
 import com.warehouse.order.entity.OrderStatus;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Spring Data JPA generates the implementation of this interface at runtime.
@@ -19,6 +22,10 @@ import java.util.List;
  *      SELECT * FROM orders WHERE status = 'PENDING'
  */
 public interface OrderRepository extends JpaRepository<Order, Long> {
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select entity from Order entity where entity.id = :orderId")
+    Optional<Order> findByIdForUpdate(@Param("orderId") Long orderId);
 
     // Used by the dashboard to show orders still waiting for a robot
     List<Order> findByStatus(OrderStatus status);
