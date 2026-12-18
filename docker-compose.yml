@@ -1,8 +1,7 @@
 version: '3.8'
 
-# Infrastructure only for now (Phase 0).
-# Robot/Order/Notification service containers will be added here in Phase 4-5
-# once each service is built and tested locally via IntelliJ first.
+# Local development infrastructure: service-owned databases and RabbitMQ.
+# Application services run locally; Compose provides their databases and RabbitMQ.
 
 services:
 
@@ -30,6 +29,18 @@ services:
     volumes:
       - order_db_data:/var/lib/mysql
 
+  mysql-notification-db:
+    image: mysql:8.0
+    container_name: mysql-notification-db
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: notification_db
+    ports:
+      - "3309:3306"
+    volumes:
+      - notification_db_data:/var/lib/mysql
+
   rabbitmq:
     image: rabbitmq:3.13-management
     container_name: rabbitmq
@@ -44,3 +55,4 @@ services:
 volumes:
   robot_db_data:
   order_db_data:
+  notification_db_data:
