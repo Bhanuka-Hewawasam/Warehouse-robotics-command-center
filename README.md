@@ -11,23 +11,23 @@ scheduled delivery workflow that moves robots across a grid.
 | Phase 0 | Complete | Eureka Discovery Server, API Gateway, Docker Compose infrastructure, separate Robot and Order MySQL databases, and RabbitMQ infrastructure |
 | Phase 1 | Complete | Robot Service, Order Service, REST APIs, Eureka registration, and order-to-robot assignment through Eureka |
 | Phase 2 | Complete | One-step robot movement, pickup/drop coordinates, scheduled order delivery workflow, and battery/status updates |
-| Phase 3 | In progress | Battery-low event handling, automatic robot reassignment, and transactional publication of completed reassignment events |
+| Phase 3 | In progress | Battery-low event handling, automatic robot reassignment, transactional event publication, and Notification Service inbox consumption |
 
 ### Future phases
 
 These features are not implemented yet:
 
-- Notification Service
 - WebSocket/STOMP updates
 - React dashboard
 - Authentication
 
 RabbitMQ carries the Robot Service's battery-low event to the Order Service.
 After a reassignment job completes, the Order Service publishes an
-`OrderReassignedEvent` through a transactional outbox. The durable
-`order.order-reassigned` queue is ready for a future consumer; the Notification
-Service and WebSocket/STOMP updates are not implemented. The API Gateway's
-`/ws/**` route remains a placeholder.
+`OrderReassignedEvent` through a transactional outbox. The Notification Service
+consumes that event from the durable `order.order-reassigned` queue and stores
+one inbox record per event ID in its own database. It does not yet deliver
+email/SMS/push notifications. WebSocket/STOMP updates are not implemented. The
+API Gateway's `/ws/**` route remains a placeholder.
 
 ## Current architecture
 
@@ -50,6 +50,16 @@ Service and WebSocket/STOMP updates are not implemented. The API Gateway's
         | host port :3307  |                  | host port :3308  |
         +------------------+                  +------------------+
 
+                 +-------------------------+
+                 | Notification Service    |
+                 | RabbitMQ consumer       |
+                 +------------+------------+
+                              |
+                 +------------v------------+
+                 | Notification MySQL     |
+                 | host port :3309         |
+                 +-------------------------+
+
                  +----------------------+
                  | Eureka Server :8761  |
                  | Service registry     |
@@ -63,6 +73,7 @@ Service and WebSocket/STOMP updates are not implemented. The API Gateway's
         Robot Service publishes battery-low events.
         Order Service consumes them and publishes completed
         reassignment events through its outbox.
+        Notification Service stores received reassignment events.
 ```
 
 The Order Service finds and calls the Robot Service through Eureka. Each
@@ -80,6 +91,7 @@ Service outbox.
 | Order Service | 8082 | Order REST API |
 | Robot MySQL | 3307 | Host port mapped to the Robot database container |
 | Order MySQL | 3308 | Host port mapped to the Order database container |
+| Notification MySQL | 3309 | Host port mapped to the Notification database container |
 | RabbitMQ | 5672 | AMQP broker for battery-low and order-reassigned events |
 | RabbitMQ Management UI | 15672 | `http://localhost:15672` (local Compose credentials: `guest` / `guest`) |
 
@@ -115,7 +127,13 @@ infrastructure and Eureka before the application services.
    mvn -f order-service\pom.xml spring-boot:run
    ```
 
-5. Start API Gateway:
+5. Start Notification Service:
+
+   ```powershell
+   mvn -f notification-service\pom.xml spring-boot:run
+   ```
+
+6. Start API Gateway:
 
    ```powershell
    mvn -f api-gateway\pom.xml spring-boot:run
@@ -159,8 +177,16 @@ terminal job state. A scheduled publisher sends pending outbox events to the
 durable `warehouse.events` exchange using the `order.reassigned` routing key
 and marks them published only after RabbitMQ confirms a routed message.
 Publication is at-least-once; consumers should deduplicate messages by
-`eventId`. No Notification Service currently consumes the durable
-`order.order-reassigned` queue.
+`eventId`. The Notification Service consumes from `order.order-reassigned`,
+validates the stable `order-reassigned-event` type, and persists one inbox
+record per event ID. Duplicate event IDs are acknowledged without creating
+another record. Invalid messages and messages whose transient processing
+retries are exhausted are copied, with failure metadata, to the durable
+`notification.order-reassigned.failed` parking queue; the original is
+acknowledged only after RabbitMQ confirms the parking publish. The parking
+queue is not bound to `warehouse.events`, and the existing reassignment queue
+has no dead-letter arguments. A parking-publish failure leaves the original
+message eligible for redelivery.
 
 ## REST API overview
 
@@ -207,9 +233,14 @@ Run the Robot Service tests from the repository root:
 mvn -f robot-service\pom.xml test
 ```
 
-Run the Order Service workflow tests with the Java 27 Byte Buddy compatibility
-workaround:
+Run the Order Service and Notification Service tests with the Java 27 Byte
+Buddy compatibility workaround:
 
 ```powershell
 mvn -f order-service\pom.xml test -DargLine="-Dnet.bytebuddy.experimental=true"
+mvn -f notification-service\pom.xml test -DargLine="-Dnet.bytebuddy.experimental=true"
 ```
+
+The Notification Service runs on JDK 27 and compiles to Java 17-compatible
+bytecode, matching the existing services and Spring Boot 3.3.2's class-file
+scanner compatibility.
